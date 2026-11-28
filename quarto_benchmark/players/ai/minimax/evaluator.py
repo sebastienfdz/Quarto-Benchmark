@@ -1,37 +1,11 @@
 import abc
 from typing import ClassVar
 
-from quarto_benchmark.game.piece import Piece
+from quarto_benchmark.game.board import evaluate_line
 from quarto_benchmark.game.state import GameState
 from quarto_benchmark.game.types import GamePhase, GameResult, Player
 
 WIN_SCORE: float = 10_000.0
-
-
-def evaluate_line(line: list[Piece | None]) -> int:
-    """
-    Returns the threat level of a single line (row, column, or diagonal).
-
-    A line is "alive" if all placed pieces share at least one binary attribute,
-    meaning a Quarto could still theoretically be formed along it. Uses bitwise
-    operations for O(n) detection of shared attributes.
-
-    :param line: A list of exactly 4 elements (Pieces or None).
-    :returns: The number of placed pieces if the line is alive, 0 if dead or empty.
-              3 means a one-move Quarto threat. 4 means a Quarto has been formed.
-    """
-    pieces = [p for p in line if p is not None]
-    if not pieces:
-        return 0
-
-    shared_ones = 0b1111
-    shared_zeros = 0b1111
-    for p in pieces:
-        bits = p.to_bits()
-        shared_ones &= bits
-        shared_zeros &= ~bits & 0b1111
-
-    return len(pieces) if (shared_ones | shared_zeros) > 0 else 0
 
 
 class BaseEvaluator(abc.ABC):

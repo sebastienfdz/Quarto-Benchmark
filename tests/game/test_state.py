@@ -311,7 +311,7 @@ def test_apply_move_valid_transitions(new_game: GameState):
 
     new_game.apply_move((0, 0))
     assert new_game.phase == GamePhase.SELECTION  # type: ignore[comparison-overlap]
-    assert new_game.board.game_board[0, 0] == piece
+    assert new_game.board.get_piece(0, 0) == piece
 
 
 def test_apply_move_wrong_type_raises(new_game: GameState):

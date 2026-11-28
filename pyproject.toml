@@ -6,7 +6,7 @@ readme = "README.md"
 license = "MIT"
 authors = [{ name = "Sébastien" }]
 requires-python = ">=3.12"
-dependencies = ["numpy>=2.3.2", "tqdm>=4.67.2"]
+dependencies = ["tqdm>=4.67.2"]
 
 [project.urls]
 Homepage = "https://github.com/sebastienfdz/Quarto-Benchmark"
