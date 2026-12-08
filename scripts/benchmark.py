@@ -3,10 +3,7 @@ import datetime
 import logging
 import time
 
-from quarto_benchmark.players.ai.mcts import MCTS
-from quarto_benchmark.players.ai.minimax.evaluator import SimpleEvaluator
-from quarto_benchmark.players.ai.minimax.minimax import Minimax
-from quarto_benchmark.players.ai.random_ai import RandomAI
+from quarto_benchmark.players.registry import create_preset
 from quarto_benchmark.runners.exporter import MarkdownExporter
 from quarto_benchmark.runners.tournament_runner import TournamentRunner
 
@@ -37,16 +34,7 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    players = [
-        RandomAI("RandomAI"),
-        MCTS(simulations=100, name="MCTS-100"),
-        MCTS(simulations=1000, name="MCTS-1000"),
-        # MCTS(simulations=10000, name="MCTS-10000"),
-        Minimax(evaluator=SimpleEvaluator(), depth=3, use_alpha_beta=True, name="Minimax-d3-AB"),
-        Minimax(evaluator=SimpleEvaluator(), depth=4, use_alpha_beta=True, name="Minimax-d4-AB"),
-        Minimax(evaluator=SimpleEvaluator(), depth=5, use_alpha_beta=True, name="Minimax-d5-AB"),
-        # Minimax(evaluator=SimpleEvaluator(), depth=6, use_alpha_beta=True, name="Minimax-d6-AB"),
-    ]
+    players = create_preset("benchmark-quick")
 
     logger.info("=" * 60)
     logger.info("QUARTO AI BENCHMARK SCRIPT")

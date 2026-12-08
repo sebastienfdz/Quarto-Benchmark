@@ -2,38 +2,17 @@ import logging
 import sys
 from collections.abc import Callable
 
-from quarto_benchmark.players.ai.mcts import MCTS
-from quarto_benchmark.players.ai.minimax.evaluator import SimpleEvaluator
-from quarto_benchmark.players.ai.minimax.minimax import Minimax
-from quarto_benchmark.players.ai.random_ai import RandomAI
-from quarto_benchmark.players.base import BaseModel
+from quarto_benchmark.players.registry import PRESETS, create_agent, create_preset
 from quarto_benchmark.runners.exporter import ConsoleExporter
 from quarto_benchmark.runners.tournament_runner import TournamentRunner
 
 logger = logging.getLogger("quarto_benchmark.tournament")
 
-
-AGENTS: dict[str, BaseModel] = {
-    "RandomAI": RandomAI("RandomAI"),
-    "MCTS-100": MCTS(simulations=100, name="MCTS-100"),
-    "MCTS-1000": MCTS(simulations=1000, name="MCTS-1000"),
-    "Minimax-d2": Minimax(
-        evaluator=SimpleEvaluator(), depth=2, use_alpha_beta=False, name="Minimax-d2"
-    ),
-    "Minimax-d3": Minimax(
-        evaluator=SimpleEvaluator(), depth=3, use_alpha_beta=False, name="Minimax-d3"
-    ),
-    "Minimax-d3-AB": Minimax(
-        evaluator=SimpleEvaluator(), depth=3, use_alpha_beta=True, name="Minimax-d3-AB"
-    ),
-    "Minimax-d4-AB": Minimax(
-        evaluator=SimpleEvaluator(), depth=4, use_alpha_beta=True, name="Minimax-d4-AB"
-    ),
-}
+TOURNAMENT_AGENTS: tuple[str, ...] = PRESETS["tournament"]
 
 TOURNAMENT_MODES: dict[int, str] = {
     1: "1v1 Matchup",
-    2: f"Championship ({' vs '.join(AGENTS.keys())})",
+    2: f"Championship ({' vs '.join(TOURNAMENT_AGENTS)})",
     3: "Exit",
 }
 
@@ -59,9 +38,8 @@ def _prompt_settings() -> tuple[int, bool]:
 
 def _run_matchup() -> None:
     """Run a 1v1 matchup between two chosen agents."""
-    agent_list = list(AGENTS.keys())
     logger.info("\nAvailable agents:")
-    for i, name in enumerate(agent_list, start=1):
+    for i, name in enumerate(TOURNAMENT_AGENTS, start=1):
         logger.info(f"  {i}. {name}")
 
     try:
@@ -71,14 +49,15 @@ def _run_matchup() -> None:
         logger.error("Invalid selection. Exiting.")
         sys.exit(1)
 
-    if not (1 <= choice_a <= len(agent_list) and 1 <= choice_b <= len(agent_list)):
+    if not (1 <= choice_a <= len(TOURNAMENT_AGENTS) and 1 <= choice_b <= len(TOURNAMENT_AGENTS)):
         logger.error(
-            f"Invalid selection. Please choose a number between 1 and {len(agent_list)}. Exiting."
+            "Invalid selection. Please choose a number between 1 and "
+            f"{len(TOURNAMENT_AGENTS)}. Exiting."
         )
         sys.exit(1)
 
-    player_a = AGENTS[agent_list[choice_a - 1]]
-    player_b = AGENTS[agent_list[choice_b - 1]]
+    player_a = create_agent(TOURNAMENT_AGENTS[choice_a - 1])
+    player_b = create_agent(TOURNAMENT_AGENTS[choice_b - 1])
 
     games, use_parallel = _prompt_settings()
     runner = TournamentRunner()
@@ -89,10 +68,10 @@ def _run_matchup() -> None:
 
 
 def _run_championship() -> None:
-    """Run a round-robin championship across all registered agents."""
+    """Run a round-robin championship across all registered tournament agents."""
     games, use_parallel = _prompt_settings()
 
-    players = list(AGENTS.values())
+    players = create_preset("tournament")
     runner = TournamentRunner()
 
     logger.info("\nStarting Championship...")

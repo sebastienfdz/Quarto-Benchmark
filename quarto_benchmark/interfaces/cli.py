@@ -1,56 +1,28 @@
 import logging
 import sys
+from collections.abc import Callable
 
-from quarto_benchmark.players.ai.mcts import MCTS
-from quarto_benchmark.players.ai.minimax.evaluator import SimpleEvaluator
-from quarto_benchmark.players.ai.minimax.minimax import Minimax
-from quarto_benchmark.players.ai.random_ai import RandomAI
 from quarto_benchmark.players.base import BaseModel
 from quarto_benchmark.players.human import HumanPlayer
+from quarto_benchmark.players.registry import create_agent
 from quarto_benchmark.runners.game_runner import GameRunner
 
 logger = logging.getLogger("quarto_benchmark.cli")
 
-MCTS_SIMULATION = 1_000
-GAME_MODES: dict[int, tuple[str, tuple[BaseModel, BaseModel]]] = {
-    1: ("Human vs Human", (HumanPlayer("Human 1"), HumanPlayer("Human 2"))),
-    2: ("Human vs RandomAI", (HumanPlayer("Human"), RandomAI("RandomAI"))),
-    3: ("Human vs MCTS", (HumanPlayer("Human"), MCTS(simulations=MCTS_SIMULATION, name="MCTS"))),
-    4: (
-        "Human vs Minimax",
-        (
-            HumanPlayer("Human"),
-            Minimax(evaluator=SimpleEvaluator(), depth=3, use_alpha_beta=True, name="Minimax"),
-        ),
-    ),
-    5: ("RandomAI vs MCTS", (RandomAI("RandomAI"), MCTS(simulations=MCTS_SIMULATION, name="MCTS"))),
-    6: (
-        "RandomAI vs Minimax",
-        (
-            RandomAI("RandomAI"),
-            Minimax(evaluator=SimpleEvaluator(), depth=3, use_alpha_beta=True, name="Minimax"),
-        ),
-    ),
-    7: (
-        "MCTS-100 vs MCTS-1000",
-        (
-            MCTS(simulations=100, name="MCTS-100"),
-            MCTS(simulations=1000, name="MCTS-1000"),
-        ),
-    ),
-    8: (
-        "MCTS vs Minimax",
-        (
-            MCTS(simulations=MCTS_SIMULATION, name="MCTS"),
-            Minimax(evaluator=SimpleEvaluator(), depth=3, use_alpha_beta=True, name="Minimax"),
-        ),
-    ),
+ModeFactory = Callable[[], tuple[BaseModel, BaseModel]]
+
+GAME_MODES: dict[int, tuple[str, ModeFactory]] = {
+    1: ("Human vs Human", lambda: (HumanPlayer("Human 1"), HumanPlayer("Human 2"))),
+    2: ("Human vs RandomAI", lambda: (HumanPlayer("Human"), create_agent("RandomAI"))),
+    3: ("Human vs MCTS", lambda: (HumanPlayer("Human"), create_agent("MCTS-1000"))),
+    4: ("Human vs Minimax", lambda: (HumanPlayer("Human"), create_agent("Minimax-d3-AB"))),
+    5: ("RandomAI vs MCTS", lambda: (create_agent("RandomAI"), create_agent("MCTS-1000"))),
+    6: ("RandomAI vs Minimax", lambda: (create_agent("RandomAI"), create_agent("Minimax-d3-AB"))),
+    7: ("MCTS-100 vs MCTS-1000", lambda: (create_agent("MCTS-100"), create_agent("MCTS-1000"))),
+    8: ("MCTS vs Minimax", lambda: (create_agent("MCTS-1000"), create_agent("Minimax-d3-AB"))),
     9: (
         "Minimax-d2 vs Minimax-d3",
-        (
-            Minimax(evaluator=SimpleEvaluator(), depth=2, use_alpha_beta=True, name="Minimax-d2"),
-            Minimax(evaluator=SimpleEvaluator(), depth=3, use_alpha_beta=True, name="Minimax-d3"),
-        ),
+        lambda: (create_agent("Minimax-d2-AB"), create_agent("Minimax-d3-AB")),
     ),
 }
 
@@ -71,13 +43,13 @@ def main() -> None:
     try:
         try:
             choice = int(input("Enter your choice: ").strip())
-            label, players = GAME_MODES[choice]
+            label, player_factory = GAME_MODES[choice]
         except (ValueError, KeyError):
             logger.error("Invalid choice. Exiting.")
             sys.exit(1)
 
         logger.info(f"Starting game: {label}\n")
-        runner = GameRunner(*players)
+        runner = GameRunner(*player_factory())
         runner.run()
     except (KeyboardInterrupt, EOFError):
         logger.info("\nExiting.")

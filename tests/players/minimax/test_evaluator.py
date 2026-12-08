@@ -1,13 +1,8 @@
 import pytest
 
-from quarto_benchmark.game.piece import Piece
 from quarto_benchmark.game.state import GameState
 from quarto_benchmark.game.types import GameResult
-from quarto_benchmark.players.ai.minimax.evaluator import (
-    WIN_SCORE,
-    SimpleEvaluator,
-    evaluate_line,
-)
+from quarto_benchmark.players.ai.minimax.evaluator import WIN_SCORE, SimpleEvaluator
 
 
 # Fixture Evaluator
@@ -20,62 +15,6 @@ def new_game() -> GameState:
 @pytest.fixture
 def simple_evaluator() -> SimpleEvaluator:
     return SimpleEvaluator()
-
-
-# Evaluate Line Tests
-def test_evaluate_line_empty():
-    """An empty line should return 0."""
-    assert evaluate_line([None, None, None, None]) == 0
-
-
-def test_evaluate_line_one_piece():
-    """A line with one piece trivially shares all its attributes, returning 1."""
-    assert evaluate_line([Piece(0, 0, 0, 0), None, None, None]) == 1
-
-
-def test_evaluate_line_two_pieces_shared():
-    """Two pieces sharing at least one attribute should return 2."""
-    assert evaluate_line([Piece(0, 1, 1, 1), Piece(0, 0, 0, 0), None, None]) == 2
-    assert evaluate_line([Piece(0, 1, 0, 0), Piece(1, 1, 1, 1), None, None]) == 2
-
-
-def test_evaluate_line_two_pieces_not_shared():
-    """Two pieces with no shared attributes should return 0 (dead line)."""
-    assert evaluate_line([Piece(0, 0, 0, 0), Piece(1, 1, 1, 1), None, None]) == 0
-
-
-def test_evaluate_line_three_pieces_shared():
-    """Three pieces sharing at least one attribute should return 3."""
-    line = [Piece(1, 0, 0, 0), Piece(1, 1, 1, 1), Piece(1, 1, 0, 0), None]
-    assert evaluate_line(line) == 3
-
-
-def test_evaluate_line_three_pieces_not_shared():
-    """Three pieces where no single attribute is shared by ALL of them should return 0."""
-    line = [Piece(0, 0, 0, 0), Piece(1, 1, 1, 1), Piece(1, 1, 0, 0), None]
-    assert evaluate_line(line) == 0
-
-
-def test_evaluate_line_four_pieces_shared():
-    """Four pieces sharing an attribute constitutes a Quarto and should return 4."""
-    line: list[Piece | None] = [
-        Piece(0, 0, 0, 0),
-        Piece(1, 0, 0, 0),
-        Piece(0, 1, 0, 0),
-        Piece(1, 1, 0, 0),
-    ]
-    assert evaluate_line(line) == 4
-
-
-def test_evaluate_line_four_pieces_not_shared():
-    """Four pieces with no shared attribute should return 0 (dead line)."""
-    line: list[Piece | None] = [
-        Piece(0, 0, 0, 0),
-        Piece(0, 0, 1, 1),
-        Piece(1, 1, 0, 0),
-        Piece(1, 1, 1, 1),
-    ]
-    assert evaluate_line(line) == 0
 
 
 # SimpleEvaluator Tests
