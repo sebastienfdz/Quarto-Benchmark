@@ -1,5 +1,6 @@
 import itertools
 import logging
+import random
 from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from contextlib import AbstractContextManager, nullcontext
@@ -31,20 +32,21 @@ class LeaderboardEntry(TypedDict):
 
 
 class ChampionshipResult(TypedDict):
+    tournament_seed: int
     leaderboard: list[LeaderboardEntry]
     matchups: list[MatchupResult]
 
 
-def _run_single_game_worker(args: tuple[BaseModel, BaseModel]) -> tuple[bool, bool, bool]:
+def _run_single_game_worker(args: tuple[BaseModel, BaseModel, int]) -> tuple[bool, bool, bool]:
     """
     Worker function executed by ProcessPoolExecutor in child processes.
-    Takes a tuple (p0, p1) and runs a single game.
+    Takes a tuple (p0, p1, game_seed) and runs a single game.
 
     :return: Tuple of (is_p0_win, is_p1_win, is_draw).
     """
-    p0, p1 = args
+    p0, p1, game_seed = args
     logging.getLogger("quarto_benchmark").setLevel(logging.WARNING)
-    runner = GameRunner(p0, p1)
+    runner = GameRunner(p0, p1, game_seed)
     runner.run()
     res = runner.game.result
     return (
@@ -56,6 +58,10 @@ def _run_single_game_worker(args: tuple[BaseModel, BaseModel]) -> tuple[bool, bo
 
 class TournamentRunner:
     """Runner that schedules matches between different AIs and collects statistics."""
+
+    def __init__(self, seed: int | None = None) -> None:
+        self.seed: int = seed if seed is not None else random.Random().randrange(2**32)
+        self._rng = random.Random(self.seed)
 
     def _record_game_outcome(
         self,
@@ -84,14 +90,14 @@ class TournamentRunner:
     def _run_parallel_tasks(
         self,
         executor: ProcessPoolExecutor,
-        tasks: list[tuple[BaseModel, BaseModel, bool]],
+        tasks: list[tuple[BaseModel, BaseModel, int, bool]],
         results: MatchupResult,
         pbar: tqdm,
     ) -> None:
         """Submits matchup tasks to a process pool and aggregates completed results."""
         future_to_starter = {
-            executor.submit(_run_single_game_worker, (p0, p1)): a_is_starter
-            for p0, p1, a_is_starter in tasks
+            executor.submit(_run_single_game_worker, (p0, p1, game_seed)): a_is_starter
+            for p0, p1, game_seed, a_is_starter in tasks
         }
 
         for future in as_completed(future_to_starter):
@@ -124,9 +130,9 @@ class TournamentRunner:
         if games_per_side <= 0:
             raise ValueError("games_per_side must be at least 1.")
 
-        tasks: list[tuple[BaseModel, BaseModel, bool]] = [
-            (player_a, player_b, True)
-        ] * games_per_side + [(player_b, player_a, False)] * games_per_side
+        tasks: list[tuple[BaseModel, BaseModel, int, bool]] = [
+            (player_a, player_b, self._rng.randrange(2**32), True) for _ in range(games_per_side)
+        ] + [(player_b, player_a, self._rng.randrange(2**32), False) for _ in range(games_per_side)]
 
         results: MatchupResult = {
             "player_a_name": player_a.name,
@@ -155,8 +161,8 @@ class TournamentRunner:
                         with ProcessPoolExecutor(max_workers=max_workers) as local_executor:
                             self._run_parallel_tasks(local_executor, tasks, results, pbar)
                 else:
-                    for p0, p1, a_is_starter in tasks:
-                        is_p0_win, is_p1_win, is_draw = _run_single_game_worker((p0, p1))
+                    for p0, p1, game_seed, a_is_starter in tasks:
+                        is_p0_win, is_p1_win, is_draw = _run_single_game_worker((p0, p1, game_seed))
                         self._record_game_outcome(
                             results, a_is_starter, is_p0_win, is_p1_win, is_draw
                         )
@@ -252,4 +258,8 @@ class TournamentRunner:
         sorted_leaderboard = sorted(
             leaderboard.values(), key=lambda x: (x["elo"], x["wins"]), reverse=True
         )
-        return {"leaderboard": sorted_leaderboard, "matchups": all_matchups}
+        return {
+            "tournament_seed": self.seed,
+            "leaderboard": sorted_leaderboard,
+            "matchups": all_matchups,
+        }

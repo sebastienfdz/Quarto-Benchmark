@@ -5,6 +5,7 @@ import pytest
 from quarto_benchmark.game.piece import Piece, generate_all_pieces
 from quarto_benchmark.game.state import GameState
 from quarto_benchmark.game.types import GameResult
+from quarto_benchmark.players.ai.random_ai import RandomAI
 from quarto_benchmark.players.base import BaseModel
 from quarto_benchmark.runners.game_runner import GameRunner
 
@@ -102,3 +103,46 @@ def test_play_turn_without_next_piece_raises() -> None:
     runner = GameRunner(StubPlayer("P1", [], []), StubPlayer("P2", [], []))
     with pytest.raises(ValueError, match="No piece selected"):
         runner._play_turn()
+
+
+def test_game_runner_is_reproducible_with_set_seeds() -> None:
+    """Setting the game runner's seeds should produce the same game result and board state."""
+    p1 = RandomAI()
+    p2 = RandomAI()
+
+    runner = GameRunner(p1, p2, seed=42)
+    runner.run()
+    board_1 = str(runner.game.board)
+    result_1 = runner.game.result
+
+    runner = GameRunner(p1, p2, seed=42)
+    runner.run()
+    board_2 = str(runner.game.board)
+    result_2 = runner.game.result
+
+    assert board_1 == board_2
+    assert result_1 == result_2
+
+
+def test_game_runner_is_random_without_seeds() -> None:
+    """Not setting seeds for multiple game runner's instances should make the actions different."""
+    p1 = RandomAI()
+    p2 = RandomAI()
+    boards = set()
+    results = set()
+
+    for _ in range(32):
+        runner = GameRunner(p1, p2)
+        runner.run()
+        result = runner.game.result
+        boards.add(str(runner.game.board))
+        results.add(result)
+
+    assert len(boards) > 1
+    assert len(results) > 1
+
+
+def test_game_runner_accepts_seed_0() -> None:
+    p1 = RandomAI()
+    p2 = RandomAI()
+    assert GameRunner(p1, p2, seed=0).seed == 0

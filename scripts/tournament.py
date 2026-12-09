@@ -64,7 +64,7 @@ def _run_matchup() -> None:
 
     logger.info(f"\nStarting 1v1: {player_a.name} vs {player_b.name}...")
     result = runner.run_matchup(player_a, player_b, games, parallel=use_parallel)
-    ConsoleExporter.print_matchup_report(result)
+    ConsoleExporter.print_matchup_report(result, seed=runner.seed)
 
 
 def _run_championship() -> None:
@@ -76,7 +76,7 @@ def _run_championship() -> None:
 
     logger.info("\nStarting Championship...")
     results = runner.run_championship(players, games, parallel=use_parallel)
-    ConsoleExporter.print_championship_report(results["leaderboard"])
+    ConsoleExporter.print_championship_report(results["leaderboard"], seed=runner.seed)
 
 
 def _run_exit() -> None:

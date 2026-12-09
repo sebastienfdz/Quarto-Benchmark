@@ -7,7 +7,7 @@ from quarto_benchmark.runners.tournament_runner import TournamentRunner
 @pytest.fixture
 def runner() -> TournamentRunner:
     """Fixture for TournamentRunner instance."""
-    return TournamentRunner()
+    return TournamentRunner(seed=42)
 
 
 @pytest.fixture
@@ -94,3 +94,41 @@ def test_run_championship_duplicate_names_raises(runner: TournamentRunner) -> No
     players = [RandomAI("SameAI"), RandomAI("SameAI")]
     with pytest.raises(ValueError, match="unique names"):
         runner.run_championship(players, 1)
+
+
+def test_championship_is_reproducible_with_set_seeds(
+    player_a: RandomAI, player_b: RandomAI
+) -> None:
+    """
+    Verify that a championship with the same seed has the same result with and without parallel.
+    """
+    runner_1 = TournamentRunner(seed=42)
+    runner_2 = TournamentRunner(seed=42)
+
+    player_c = RandomAI("AI-3")
+    players = [player_a, player_b, player_c]
+    games_per_matchup = 5
+
+    results_1 = runner_1.run_championship(players, games_per_matchup, parallel=True)
+    results_2 = runner_2.run_championship(players, games_per_matchup, parallel=False)
+    assert results_1 == results_2
+
+
+def test_championship_is_random_with_different_seeds(
+    player_a: RandomAI, player_b: RandomAI
+) -> None:
+    """Verify that a championship with different seeds has different results."""
+    runner_1 = TournamentRunner(seed=42)
+    runner_2 = TournamentRunner(seed=1)
+
+    player_c = RandomAI("AI-3")
+    players = [player_a, player_b, player_c]
+    games_per_matchup = 5
+
+    results_1 = runner_1.run_championship(players, games_per_matchup, parallel=True)
+    results_2 = runner_2.run_championship(players, games_per_matchup, parallel=True)
+    assert results_1["matchups"] != results_2["matchups"]
+
+
+def test_tournament_runner_accepts_seed_0() -> None:
+    assert TournamentRunner(seed=0).seed == 0

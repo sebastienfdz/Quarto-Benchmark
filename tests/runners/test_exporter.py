@@ -49,7 +49,7 @@ def sample_championship(sample_matchup: MatchupResult) -> ChampionshipResult:
             "elo": 1450.4,
         },
     ]
-    return {"leaderboard": leaderboard, "matchups": [sample_matchup]}
+    return {"tournament_seed": 42, "leaderboard": leaderboard, "matchups": [sample_matchup]}
 
 
 def test_console_print_matchup_report(
@@ -57,9 +57,10 @@ def test_console_print_matchup_report(
 ) -> None:
     """ConsoleExporter should log matchup stats with Player 1 / Player 2 labels."""
     with caplog.at_level(logging.INFO, logger="quarto_benchmark.exporter"):
-        ConsoleExporter.print_matchup_report(sample_matchup)
+        ConsoleExporter.print_matchup_report(sample_matchup, seed=42)
 
     assert "MATCHUP REPORT: AI-A vs AI-B" in caplog.text
+    assert "Matchup Seed: 42" in caplog.text
     assert "AI-A Wins: 6 (60.0%)" in caplog.text
     assert "AI-B Wins: 3 (30.0%)" in caplog.text
     assert "Player 1 (Starter) Wins:  5 (50.0%)" in caplog.text
@@ -71,9 +72,12 @@ def test_console_print_championship_report(
 ) -> None:
     """ConsoleExporter should log the leaderboard with rounded Elo values."""
     with caplog.at_level(logging.INFO, logger="quarto_benchmark.exporter"):
-        ConsoleExporter.print_championship_report(sample_championship["leaderboard"])
+        ConsoleExporter.print_championship_report(
+            sample_championship["leaderboard"], sample_championship["tournament_seed"]
+        )
 
     assert "CHAMPIONSHIP LEADERBOARD" in caplog.text
+    assert "Championship Seed: 42" in caplog.text
     assert "AI-A" in caplog.text
     assert "1550" in caplog.text
     assert "1450" in caplog.text
@@ -89,6 +93,7 @@ def test_markdown_generate_report(sample_championship: ChampionshipResult, tmp_p
     assert report_path.exists()
     content = report_path.read_text(encoding="utf-8")
     assert "# Quarto AI Benchmark Results" in content
+    assert "*Benchmark Seed: 42*" in content
     assert "## Methodology" in content
     assert "- **Games per side**: 5" in content
     assert "| 1 | **AI-A** | 1550 (+50) | 6 (60.0%) | 1 (10.0%) | 3 (30.0%) |" in content
@@ -113,6 +118,7 @@ def test_markdown_generate_report_zero_games(tmp_path: Path) -> None:
         "follower_wins": 0,
     }
     results: ChampionshipResult = {
+        "tournament_seed": 42,
         "leaderboard": [
             {
                 "player": RandomAI("AI-A"),
@@ -130,6 +136,7 @@ def test_markdown_generate_report_zero_games(tmp_path: Path) -> None:
     MarkdownExporter.generate_report(results, report_path)
 
     content = report_path.read_text(encoding="utf-8")
+    assert "*Benchmark Seed: 42*" in content
     assert "1500 (=)" in content
     assert "N/A" in content
     assert "## Starting-Player Bias Analysis" not in content

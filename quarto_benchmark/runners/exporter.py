@@ -18,7 +18,7 @@ class ConsoleExporter:
     """Exports tournament results to the standard console logger."""
 
     @staticmethod
-    def print_matchup_report(results: "MatchupResult") -> None:
+    def print_matchup_report(results: "MatchupResult", seed: int | None = None) -> None:
         """Logs a formatted summary of a 1v1 matchup."""
         total = results["total_games"]
         a_pct = (results["a_wins"] / total) * 100 if total > 0 else 0
@@ -30,6 +30,8 @@ class ConsoleExporter:
 
         logger.info("\n" + "=" * 50)
         logger.info(f"MATCHUP REPORT: {results['player_a_name']} vs {results['player_b_name']}")
+        if seed is not None:
+            logger.info(f"Matchup Seed: {seed}")
         logger.info("=" * 50)
         logger.info(f"Total Games: {total}")
         logger.info(f"{results['player_a_name']} Wins: {results['a_wins']} ({a_pct:.1f}%)")
@@ -43,10 +45,14 @@ class ConsoleExporter:
         logger.info("=" * 50 + "\n")
 
     @staticmethod
-    def print_championship_report(leaderboard: list["LeaderboardEntry"]) -> None:
+    def print_championship_report(
+        leaderboard: list["LeaderboardEntry"], seed: int | None = None
+    ) -> None:
         """Logs a formatted leaderboard table for a championship."""
         logger.info("\n" + "=" * 70)
         logger.info("CHAMPIONSHIP LEADERBOARD")
+        if seed is not None:
+            logger.info(f"Championship Seed: {seed}")
         logger.info("=" * 70)
         logger.info(
             f"{'Rank':<5} | {'Player':<20} | {'Elo':<6} | "
@@ -78,7 +84,7 @@ class MarkdownExporter:
         path.parent.mkdir(parents=True, exist_ok=True)
 
         content = []
-        content.append(cls._generate_header())
+        content.append(cls._generate_header(results["tournament_seed"]))
         if methodology:
             content.append(f"## Methodology\n\n{methodology}\n")
         content.append(cls._generate_leaderboard(results["leaderboard"]))
@@ -90,10 +96,13 @@ class MarkdownExporter:
         logger.info(f"Benchmark report generated successfully at: {path.absolute()}")
 
     @classmethod
-    def _generate_header(cls) -> str:
+    def _generate_header(cls, seed: int) -> str:
         """Generates title and date of execution."""
         date_str = datetime.now().strftime("%B %d, %Y")
-        return f"# Quarto AI Benchmark Results\n\n*Generated on: {date_str}*\n"
+        return (
+            f"# Quarto AI Benchmark Results\n\n*Generated on: {date_str}"
+            f"*\n*Benchmark Seed: {seed}*\n"
+        )
 
     @classmethod
     def _generate_leaderboard(cls, leaderboard: list["LeaderboardEntry"]) -> str:
