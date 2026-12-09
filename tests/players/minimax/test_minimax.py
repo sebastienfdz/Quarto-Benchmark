@@ -55,7 +55,7 @@ def mid_game() -> GameState:
 def minimax_player(request) -> Minimax:
     """A Minimax player parameterized to test both Naive and Alpha-Beta modes."""
     evaluator = SimpleEvaluator()
-    return Minimax(evaluator=evaluator, depth=2, use_alpha_beta=request.param)
+    return Minimax(evaluator=evaluator, depth=2, use_alpha_beta=request.param, seed=42)
 
 
 def test_choose_piece_valid(new_game: GameState, minimax_player: Minimax):
@@ -110,14 +110,14 @@ def test_alpha_beta_pruning_reduces_evaluations(
     monkeypatch.setattr(evaluator, "evaluate", mock_count_evaluate)
 
     # Test with naive minimax
-    naive_minimax = Minimax(evaluator=evaluator, depth=depth, use_alpha_beta=False)
+    naive_minimax = Minimax(evaluator=evaluator, depth=depth, use_alpha_beta=False, seed=42)
     naive_minimax.choose_piece(winning_game.clone())
     naive_count = eval_count
 
     eval_count = 0
 
     # Test with minimax with alpha-beta pruning
-    ab_minimax = Minimax(evaluator=evaluator, depth=depth, use_alpha_beta=True)
+    ab_minimax = Minimax(evaluator=evaluator, depth=depth, use_alpha_beta=True, seed=42)
     ab_minimax.choose_piece(winning_game.clone())
     ab_count = eval_count
 
@@ -136,8 +136,8 @@ def test_minimax_invalid_depth_raises(invalid_depth: int):
 def test_alpha_beta_matches_naive_move(mid_game: GameState):
     """Alpha-Beta pruning must return the exact same move as Naive Minimax."""
     evaluator = SimpleEvaluator()
-    naive = Minimax(evaluator=evaluator, depth=3, use_alpha_beta=False)
-    ab = Minimax(evaluator=evaluator, depth=3, use_alpha_beta=True)
+    naive = Minimax(evaluator=evaluator, depth=3, use_alpha_beta=False, seed=42)
+    ab = Minimax(evaluator=evaluator, depth=3, use_alpha_beta=True, seed=42)
 
     assert ab.choose_piece(mid_game.clone()) == naive.choose_piece(mid_game.clone())
 
@@ -160,3 +160,69 @@ def test_minimax_no_legal_moves_raises(new_game: GameState):
     minimax = Minimax(evaluator=SimpleEvaluator(), depth=1)
     with pytest.raises(ValueError, match="No legal moves available"):
         minimax.choose_piece(new_game)
+
+
+def test_minimax_is_reproducible_with_set_seeds(new_game: GameState):
+    """Setting the same seed for two Minimax instances should make the actions reproducible."""
+    evaluator = SimpleEvaluator()
+    minimax_player_1 = Minimax(evaluator=evaluator, depth=2, seed=42)
+    minimax_player_2 = Minimax(evaluator=evaluator, depth=2, seed=42)
+
+    piece_player_1 = minimax_player_1.choose_piece(new_game)
+    piece_player_2 = minimax_player_2.choose_piece(new_game)
+    assert piece_player_1 == piece_player_2
+
+    new_game.select_piece(piece_player_1)
+
+    position_player_1 = minimax_player_1.choose_position(new_game, piece_player_1)
+    position_player_2 = minimax_player_2.choose_position(new_game, piece_player_2)
+    assert position_player_1 == position_player_2
+
+
+def test_minimax_is_random_with_different_seeds(new_game: GameState):
+    """Setting different seeds for multiple Minimax instances should make the actions different."""
+    evaluator = SimpleEvaluator()
+    minimax_player_1 = Minimax(evaluator=evaluator, depth=2, seed=42)
+    minimax_player_2 = Minimax(evaluator=evaluator, depth=2, seed=24)
+
+    piece_player_1 = minimax_player_1.choose_piece(new_game)
+    piece_player_2 = minimax_player_2.choose_piece(new_game)
+    assert piece_player_1 != piece_player_2
+
+    new_game.select_piece(piece_player_1)
+
+    position_player_1 = minimax_player_1.choose_position(new_game, piece_player_1)
+    position_player_2 = minimax_player_2.choose_position(new_game, piece_player_1)
+    assert position_player_1 != position_player_2
+
+
+def test_minimax_is_random_without_seeds(new_game: GameState):
+    """Not setting seeds for multiple Minimax instances should make the actions different."""
+    evaluator = SimpleEvaluator()
+    pieces = set()
+
+    for _ in range(32):
+        minimax_player = Minimax(evaluator=evaluator, depth=2)
+        piece = minimax_player.choose_piece(new_game)
+        pieces.add(piece)
+
+    assert len(pieces) > 1
+
+
+def test_minimax_is_reproducible_with_reseed(new_game: GameState):
+    """Resetting the seed of a Minimax instance should make the actions reproducible."""
+    evaluator = SimpleEvaluator()
+    minimax_player = Minimax(evaluator=evaluator, depth=2, seed=42)
+
+    piece_1 = minimax_player.choose_piece(new_game)
+    minimax_player.reseed(42)
+    piece_2 = minimax_player.choose_piece(new_game)
+    assert piece_1 == piece_2
+
+    new_game.select_piece(piece_1)
+
+    minimax_player.reseed(42)
+    position_1 = minimax_player.choose_position(new_game, piece_1)
+    minimax_player.reseed(42)
+    position_2 = minimax_player.choose_position(new_game, piece_2)
+    assert position_1 == position_2

@@ -95,3 +95,65 @@ def test_is_winning_move_not_modify_board(new_game: GameState):
     assert not is_winning
     assert str(new_game.board) == board_before
     assert new_game.board.get_available_positions() == available_before
+
+
+def test_randomai_is_reproducible_with_set_seeds(new_game: GameState):
+    """Setting the same seed for two RandomAI instances should make the actions reproducible."""
+    random_1 = RandomAI(seed=42)
+    random_2 = RandomAI(seed=42)
+
+    piece_player_1 = random_1.choose_piece(new_game)
+    piece_player_2 = random_2.choose_piece(new_game)
+    assert piece_player_1 == piece_player_2
+
+    new_game.select_piece(piece_player_1)
+
+    position_player_1 = random_1.choose_position(new_game, piece_player_1)
+    position_player_2 = random_2.choose_position(new_game, piece_player_2)
+    assert position_player_1 == position_player_2
+
+
+def test_randomai_is_random_with_different_seeds(new_game: GameState):
+    """Setting different seeds for multiple RandomAI instances should make the actions different."""
+    player_1 = RandomAI(seed=42)
+    player_2 = RandomAI(seed=1)
+
+    piece_player_1 = player_1.choose_piece(new_game)
+    piece_player_2 = player_2.choose_piece(new_game)
+    assert piece_player_1 != piece_player_2
+
+    new_game.select_piece(piece_player_1)
+
+    position_player_1 = player_1.choose_position(new_game, piece_player_1)
+    position_player_2 = player_2.choose_position(new_game, piece_player_1)
+    assert position_player_1 != position_player_2
+
+
+def test_randomai_is_random_without_seeds(new_game: GameState):
+    """Not setting seeds for multiple RandomAI instances should make the actions different."""
+    pieces = set()
+
+    for _ in range(32):
+        player = RandomAI()
+        piece = player.choose_piece(new_game)
+        pieces.add(piece)
+
+    assert len(pieces) > 1
+
+
+def test_randomai_is_reproducible_with_reseed(new_game: GameState):
+    """Resetting the seed of a RandomAI instance should make the actions reproducible."""
+    player = RandomAI(seed=42)
+
+    piece_1 = player.choose_piece(new_game)
+    player.reseed(42)
+    piece_2 = player.choose_piece(new_game)
+    assert piece_1 == piece_2
+
+    new_game.select_piece(piece_1)
+
+    player.reseed(42)
+    position_1 = player.choose_position(new_game, piece_1)
+    player.reseed(42)
+    position_2 = player.choose_position(new_game, piece_2)
+    assert position_1 == position_2

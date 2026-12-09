@@ -91,6 +91,7 @@ class MCTS(BaseModel):
     :param exploration_weight: Exploration factor for UCB1 (must be >= 0).
     :param name: AI identifier.
     :param draw_value: Reward credited to each player on a draw (in [0.0, 1.0]).
+    :param seed: The seed for random number generation, makes executions reproducible.
     """
 
     def __init__(
@@ -99,6 +100,7 @@ class MCTS(BaseModel):
         exploration_weight: float = 1.414,
         name: str = "MCTS",
         draw_value: float = 0.5,
+        seed: int | None = None,
     ) -> None:
         if simulations < 1:
             raise ValueError(f"simulations must be at least 1, got {simulations}.")
@@ -110,6 +112,7 @@ class MCTS(BaseModel):
         self.simulations: int = simulations
         self.exploration_weight: float = exploration_weight
         self.draw_value: float = draw_value
+        self._rng = random.Random(seed)
 
     def choose_piece(self, state: GameState) -> Piece:
         """
@@ -137,6 +140,14 @@ class MCTS(BaseModel):
         if not isinstance(position, tuple):
             raise TypeError(f"Expected tuple, got {type(position).__name__}")
         return position
+
+    def reseed(self, seed: int | None = None) -> None:
+        """
+        Resets the player's internal RNG.
+
+        :param seed: The seed for random number generation, makes executions reproducible.
+        """
+        self._rng = random.Random(seed)
 
     def _mcts_loop(self, game: GameState) -> MCTSNode:
         """
@@ -195,7 +206,7 @@ class MCTS(BaseModel):
         :returns: The newly created child node and the newly updated game state.
         """
         child_player: Player = game.current_player
-        idx = random.randrange(len(node.unexplored_moves))
+        idx = self._rng.randrange(len(node.unexplored_moves))
         node.unexplored_moves[idx], node.unexplored_moves[-1] = (
             node.unexplored_moves[-1],
             node.unexplored_moves[idx],
@@ -222,7 +233,7 @@ class MCTS(BaseModel):
         """
         while game.result is None:
             moves = game.get_legal_moves()
-            move = random.choice(moves)
+            move = self._rng.choice(moves)
             game.apply_move(move)
         return game.result
 

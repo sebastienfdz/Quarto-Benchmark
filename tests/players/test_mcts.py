@@ -1,19 +1,11 @@
 import copy
 import math
-import random
 
 import pytest
 
 from quarto_benchmark.game.state import GameState, MoveType
 from quarto_benchmark.game.types import GameResult, Player
 from quarto_benchmark.players.ai.mcts import MCTS, MCTSNode
-
-
-# Fixture GameState
-@pytest.fixture(autouse=True)
-def seed_rng() -> None:
-    """Seed the global RNG before each test for deterministic MCTS runs."""
-    random.seed(42)
 
 
 @pytest.fixture
@@ -107,7 +99,7 @@ def expanded_mcts_node(root_node: MCTSNode, game_with_selected_piece: GameState)
 
 
 @pytest.fixture
-def terminal_mcts_node(root_node: MCTSNode, new_game) -> MCTSNode:
+def terminal_mcts_node(root_node: MCTSNode, new_game: GameState) -> MCTSNode:
     """A terminal MCTS Node: a node in a finished state and without any unexplored moves."""
     piece = new_game.get_remaining_pieces()[0]
     node = MCTSNode(
@@ -121,7 +113,7 @@ def terminal_mcts_node(root_node: MCTSNode, new_game) -> MCTSNode:
 # Fixture MCTS
 @pytest.fixture
 def new_mcts() -> MCTS:
-    mcts = MCTS(exploration_weight=1.414, simulations=1000)
+    mcts = MCTS(exploration_weight=1.414, simulations=1000, seed=42)
     return mcts
 
 
@@ -151,31 +143,31 @@ def test_is_fully_expanded_terminal_true(terminal_mcts_node: MCTSNode):
     assert terminal_mcts_node.is_fully_expanded()
 
 
-def test_terminal_node(terminal_mcts_node):
+def test_terminal_node(terminal_mcts_node: MCTSNode):
     """If a MCTSNode represents an end of game, there should be no unexplored_moves."""
     assert len(terminal_mcts_node.unexplored_moves) == 0
 
 
-def test_best_child_selection_new(new_mcts_node):
+def test_best_child_selection_new(new_mcts_node: MCTSNode):
     """A MCTSNode child selection should raise if it is not fully expanded."""
     with pytest.raises(ValueError, match="Node is not fully expanded."):
         new_mcts_node.best_child_selection(exploration_weight=1.414)
 
 
-def test_best_child_selection_expanded(expanded_mcts_node):
+def test_best_child_selection_expanded(expanded_mcts_node: MCTSNode):
     """A fully expanded MCTSNode should select the best child according to UCB1 scores."""
     best_node = expanded_mcts_node.best_child_selection(exploration_weight=1.414)
     ucb1_list = [node.ucb1(exploration_weight=1.414) for node in expanded_mcts_node.children]
     assert max(ucb1_list) == best_node.ucb1(exploration_weight=1.414)
 
 
-def test_best_child_selection_terminal(terminal_mcts_node):
+def test_best_child_selection_terminal(terminal_mcts_node: MCTSNode):
     """A terminal MCTSNode child selection should raise if it is terminal."""
     with pytest.raises(ValueError, match="Node is not fully expanded."):
         terminal_mcts_node.best_child_selection(exploration_weight=1.414)
 
 
-def test_best_child_play(expanded_mcts_node):
+def test_best_child_play(expanded_mcts_node: MCTSNode):
     """A fully expanded MCTSNode should choose the best child according to win/loss ratio."""
     best_node = expanded_mcts_node.best_child_play()
     visits_list = [node.visits for node in expanded_mcts_node.children]
@@ -374,7 +366,7 @@ def test_backpropagate_credit_assignment(new_mcts: MCTS, new_game: GameState):
 
 def test_backpropagate_draw_credits_both_players(new_game: GameState):
     """A draw should credit draw_value to every non-root node along the path."""
-    mcts = MCTS(simulations=10, draw_value=0.5)
+    mcts = MCTS(simulations=10, draw_value=0.5, seed=42)
     pieces = new_game.get_remaining_pieces()
 
     root = MCTSNode(parent=None, move=None, player_who_moved=None, unexplored_moves=[])
@@ -433,3 +425,65 @@ def test_mcts_loop_no_legal_moves_raises(new_game: GameState, new_mcts: MCTS):
     new_game.result = GameResult.DRAW
     with pytest.raises(ValueError, match="No legal moves available"):
         new_mcts.choose_piece(new_game)
+
+
+def test_mcts_is_reproducible_with_set_seeds(new_game: GameState):
+    """Setting the same seed for two MCTS instances should make the actions reproducible."""
+    mcts_1 = MCTS(simulations=100, draw_value=0.5, seed=42)
+    mcts_2 = MCTS(simulations=100, draw_value=0.5, seed=42)
+
+    piece_player_1 = mcts_1.choose_piece(new_game)
+    piece_player_2 = mcts_2.choose_piece(new_game)
+    assert piece_player_1 == piece_player_2
+
+    new_game.select_piece(piece_player_1)
+
+    position_player_1 = mcts_1.choose_position(new_game, piece_player_1)
+    position_player_2 = mcts_2.choose_position(new_game, piece_player_2)
+    assert position_player_1 == position_player_2
+
+
+def test_mcts_is_random_with_different_seeds(new_game: GameState):
+    """Setting different seeds for multiple MCTS instances should make the actions different."""
+    mcts_1 = MCTS(simulations=100, draw_value=0.5, seed=42)
+    mcts_2 = MCTS(simulations=100, draw_value=0.5, seed=1)
+
+    piece_player_1 = mcts_1.choose_piece(new_game)
+    piece_player_2 = mcts_2.choose_piece(new_game)
+    assert piece_player_1 != piece_player_2
+
+    new_game.select_piece(piece_player_1)
+
+    position_player_1 = mcts_1.choose_position(new_game, piece_player_1)
+    position_player_2 = mcts_2.choose_position(new_game, piece_player_1)
+    assert position_player_1 != position_player_2
+
+
+def test_mcts_is_random_without_seeds(new_game: GameState):
+    """Not setting seeds for multiple MCTS instances should make the actions different."""
+    pieces = set()
+
+    for _ in range(32):
+        mcts = MCTS(simulations=100, draw_value=0.5)
+        piece = mcts.choose_piece(new_game)
+        pieces.add(piece)
+
+    assert len(pieces) > 1
+
+
+def test_mcts_is_reproducible_with_reseed(new_game: GameState):
+    """Resetting the seed of a MCTS instance should make the actions reproducible."""
+    mcts = MCTS(simulations=100, draw_value=0.5, seed=42)
+
+    piece_1 = mcts.choose_piece(new_game)
+    mcts.reseed(42)
+    piece_2 = mcts.choose_piece(new_game)
+    assert piece_1 == piece_2
+
+    new_game.select_piece(piece_1)
+
+    mcts.reseed(42)
+    position_1 = mcts.choose_position(new_game, piece_1)
+    mcts.reseed(42)
+    position_2 = mcts.choose_position(new_game, piece_2)
+    assert position_1 == position_2
