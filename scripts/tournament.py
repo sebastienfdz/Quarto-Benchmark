@@ -76,7 +76,9 @@ def _run_championship() -> None:
 
     logger.info("\nStarting Championship...")
     results = runner.run_championship(players, games, parallel=use_parallel)
-    ConsoleExporter.print_championship_report(results["leaderboard"], seed=runner.seed)
+    ConsoleExporter.print_championship_report(
+        results["leaderboard"], seed=results["tournament_seed"]
+    )
 
 
 def _run_exit() -> None:

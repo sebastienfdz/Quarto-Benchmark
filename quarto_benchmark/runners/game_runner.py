@@ -40,9 +40,9 @@ class GameRunner:
         self.players = [player0, player1]
 
         self.seed: int = seed if seed is not None else random.Random().randrange(2**32)
-        self._rng = random.Random(self.seed)
-        self.players[0].reseed(self._rng.randrange(2**32))
-        self.players[1].reseed(self._rng.randrange(2**32))
+        rng = random.Random(self.seed)
+        self.players[0].reseed(rng.randrange(2**32))
+        self.players[1].reseed(rng.randrange(2**32))
         self._move_times: tuple[list[float], list[float]] = ([], [])
 
     def _display_board(self) -> None:

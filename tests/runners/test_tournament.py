@@ -161,6 +161,7 @@ def test_championship_is_random_with_different_seeds(
 
 
 def test_tournament_runner_accepts_seed_0() -> None:
+    """Passing seed=0 must preserve 0 instead of falling back to a random seed."""
     assert TournamentRunner(seed=0).seed == 0
 
 

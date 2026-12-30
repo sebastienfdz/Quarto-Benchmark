@@ -158,6 +158,7 @@ def test_game_runner_is_random_without_seeds() -> None:
 
 
 def test_game_runner_accepts_seed_0() -> None:
+    """Passing seed=0 must preserve 0 instead of falling back to a random seed."""
     p1 = RandomAI()
     p2 = RandomAI()
     assert GameRunner(p1, p2, seed=0).seed == 0
