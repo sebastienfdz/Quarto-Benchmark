@@ -15,12 +15,17 @@ class RandomAI(BaseModel):
     - Chooses a random piece to give to the opponent
     """
 
-    def __init__(self, name: str = "RandomAI") -> None:
+    def __init__(self, name: str = "RandomAI", seed: int | None = None) -> None:
+        """
+        :param name: The display name of the agent.
+        :param seed: The seed for random number generation, makes executions reproducible.
+        """
         super().__init__(name)
+        self._rng = random.Random(seed)
 
     def choose_piece(self, state: GameState) -> Piece:
         """Choose a random available piece to give to the opponent."""
-        return random.choice(state.get_remaining_pieces())
+        return self._rng.choice(state.get_remaining_pieces())
 
     def choose_position(self, state: GameState, piece: Piece) -> tuple[int, int]:
         """
@@ -32,7 +37,15 @@ class RandomAI(BaseModel):
         for x, y in positions:
             if self._is_winning_move(state.board, x, y, piece):
                 return (x, y)
-        return random.choice(positions)
+        return self._rng.choice(positions)
+
+    def reseed(self, seed: int | None = None) -> None:
+        """
+        Resets the player's internal RNG.
+
+        :param seed: The seed for random number generation, makes executions reproducible.
+        """
+        self._rng = random.Random(seed)
 
     def _is_winning_move(self, board: Board, x: int, y: int, piece: Piece) -> bool:
         """Simulate placing a piece on a lightweight board clone and check for victory."""

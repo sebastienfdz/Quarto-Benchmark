@@ -1,3 +1,5 @@
+import random
+
 from quarto_benchmark.game.piece import Piece
 from quarto_benchmark.game.state import GameState, MoveType
 from quarto_benchmark.game.types import GameResult, Player
@@ -19,12 +21,14 @@ class Minimax(BaseModel):
         depth: int,
         use_alpha_beta: bool = True,
         name: str = "Minimax",
+        seed: int | None = None,
     ) -> None:
         """
         :param evaluator: The heuristic evaluation function.
         :param depth: The search depth in plies (half-steps). Must be >= 1.
         :param use_alpha_beta: If True, uses Alpha-Beta pruning. If False, uses naive Minimax.
         :param name: The display name of the agent.
+        :param seed: The seed for random number generation, makes executions reproducible.
         :raises ValueError: If depth is less than 1.
         """
         if depth < 1:
@@ -33,6 +37,7 @@ class Minimax(BaseModel):
         self.evaluator = evaluator
         self.depth = depth
         self.use_alpha_beta = use_alpha_beta
+        self._rng = random.Random(seed)
 
     def choose_position(self, state: GameState, piece: Piece) -> tuple[int, int]:
         """
@@ -60,6 +65,14 @@ class Minimax(BaseModel):
             raise TypeError(f"Expected Piece, got {type(best_move).__name__}")
         return best_move
 
+    def reseed(self, seed: int | None = None) -> None:
+        """
+        Resets the player's internal RNG.
+
+        :param seed: The seed for random number generation, makes executions reproducible.
+        """
+        self._rng = random.Random(seed)
+
     def _search_best_move(self, state: GameState) -> MoveType:
         """
         Searches the game tree from the root state to find the best legal move.
@@ -69,6 +82,7 @@ class Minimax(BaseModel):
         legal_moves = state.get_legal_moves()
         if not legal_moves:
             raise ValueError("No legal moves available from the given game state.")
+        self._rng.shuffle(legal_moves)
 
         best_score = float("-inf")
         best_move = legal_moves[0]

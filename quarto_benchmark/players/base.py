@@ -31,3 +31,10 @@ class BaseModel(abc.ABC):
         :param state: Current GameState
         :return: Piece object chosen
         """
+
+    def reseed(self, seed: int | None = None) -> None:  # noqa: B027
+        """
+        Resets the player's internal RNG.
+
+        :param seed: The seed for random number generation, makes executions reproducible.
+        """
