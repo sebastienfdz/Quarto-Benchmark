@@ -7,7 +7,7 @@ from quarto_benchmark.game.state import GameState
 from quarto_benchmark.game.types import GameResult
 from quarto_benchmark.players.ai.random_ai import RandomAI
 from quarto_benchmark.players.base import BaseModel
-from quarto_benchmark.runners.game_runner import GameRunner
+from quarto_benchmark.runners.game_runner import GameRunner, GameSummary
 
 
 class StubPlayer(BaseModel):
@@ -36,10 +36,17 @@ def test_game_runner_player_1_wins(caplog: pytest.LogCaptureFixture) -> None:
     p1 = StubPlayer("Alice", positions=[(0, 1), (0, 3)], pieces=[pieces[0], pieces[2]])
     p2 = StubPlayer("Bob", positions=[(0, 0), (0, 2)], pieces=[pieces[1], pieces[3]])
 
-    runner = GameRunner(p1, p2)
+    runner = GameRunner(p1, p2, seed=42)
     with caplog.at_level(logging.INFO, logger="quarto_benchmark.game_runner"):
-        runner.run()
+        summary = runner.run()
 
+    assert isinstance(summary, GameSummary)
+    assert summary.result == GameResult.PLAYER_1
+    assert summary.seed == 42
+    assert len(summary.p0_move_times) == 4
+    assert len(summary.p1_move_times) == 4
+    assert summary.total_moves == 8
+    assert all(t >= 0.0 for t in summary.p0_move_times + summary.p1_move_times)
     assert runner.game.result == GameResult.PLAYER_1
     assert "Player 1: Alice" in caplog.text
     assert "Player 2: Bob" in caplog.text
@@ -62,8 +69,12 @@ def test_game_runner_player_2_wins(caplog: pytest.LogCaptureFixture) -> None:
 
     runner = GameRunner(p1, p2)
     with caplog.at_level(logging.INFO, logger="quarto_benchmark.game_runner"):
-        runner.run()
+        summary = runner.run()
 
+    assert summary.result == GameResult.PLAYER_2
+    assert len(summary.p0_move_times) == 5
+    assert len(summary.p1_move_times) == 5
+    assert summary.total_moves == 10
     assert runner.game.result == GameResult.PLAYER_2
     assert "Player 2 (Bob) wins!" in caplog.text
 
@@ -92,8 +103,12 @@ def test_game_runner_draw(caplog: pytest.LogCaptureFixture) -> None:
 
     runner = GameRunner(p1, p2)
     with caplog.at_level(logging.INFO, logger="quarto_benchmark.game_runner"):
-        runner.run()
+        summary = runner.run()
 
+    assert summary.result == GameResult.DRAW
+    assert len(summary.p0_move_times) == 16
+    assert len(summary.p1_move_times) == 16
+    assert summary.total_moves == 32
     assert runner.game.result == GameResult.DRAW
     assert "Draw." in caplog.text
 
