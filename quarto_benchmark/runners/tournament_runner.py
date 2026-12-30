@@ -4,14 +4,14 @@ import random
 from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from contextlib import AbstractContextManager, nullcontext
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 from tqdm import tqdm
 
 from quarto_benchmark.game.types import GameResult
 from quarto_benchmark.players.base import BaseModel
 from quarto_benchmark.runners.elo import EloMatchupResult, EloSystem
-from quarto_benchmark.runners.game_runner import GameRunner
+from quarto_benchmark.runners.game_runner import GameRunner, GameSummary
 
 logger = logging.getLogger("quarto_benchmark.tournament")
 
@@ -20,6 +20,10 @@ class MatchupResult(EloMatchupResult):
     games_per_side: int
     starter_wins: int
     follower_wins: int
+    a_avg_move_ms: NotRequired[float]
+    b_avg_move_ms: NotRequired[float]
+    a_p95_move_ms: NotRequired[float]
+    b_p95_move_ms: NotRequired[float]
 
 
 class LeaderboardEntry(TypedDict):
@@ -29,6 +33,9 @@ class LeaderboardEntry(TypedDict):
     losses: int
     total_games: int
     elo: float
+    avg_move_ms: NotRequired[float]
+    median_move_ms: NotRequired[float]
+    p95_move_ms: NotRequired[float]
 
 
 class ChampionshipResult(TypedDict):
@@ -37,23 +44,44 @@ class ChampionshipResult(TypedDict):
     matchups: list[MatchupResult]
 
 
-def _run_single_game_worker(args: tuple[BaseModel, BaseModel, int]) -> tuple[bool, bool, bool]:
+def _percentile(sorted_values: Sequence[float], q: float) -> float:
+    """Compute the q-th percentile (0 <= q <= 100) via linear interpolation."""
+    if len(sorted_values) == 1:
+        return sorted_values[0]
+    pos = (q / 100.0) * (len(sorted_values) - 1)
+    low = int(pos)
+    high = min(low + 1, len(sorted_values) - 1)
+    fraction = pos - low
+    return sorted_values[low] + fraction * (sorted_values[high] - sorted_values[low])
+
+
+def _compute_latency_stats(times_sec: Sequence[float]) -> tuple[float, float, float]:
+    """
+    Compute (avg_ms, median_ms, p95_ms) from move durations in seconds.
+
+    Returns (0.0, 0.0, 0.0) if the sequence is empty.
+    """
+    if not times_sec:
+        return (0.0, 0.0, 0.0)
+
+    ms_values = sorted(t * 1000.0 for t in times_sec)
+    avg_ms = sum(ms_values) / len(ms_values)
+    median_ms = _percentile(ms_values, 50.0)
+    p95_ms = _percentile(ms_values, 95.0)
+    return (avg_ms, median_ms, p95_ms)
+
+
+def _run_single_game_worker(args: tuple[BaseModel, BaseModel, int]) -> GameSummary:
     """
     Worker function executed by ProcessPoolExecutor in child processes.
     Takes a tuple (p0, p1, game_seed) and runs a single game.
 
-    :return: Tuple of (is_p0_win, is_p1_win, is_draw).
+    :return: GameSummary containing the game outcome and per-move latencies.
     """
     p0, p1, game_seed = args
     logging.getLogger("quarto_benchmark").setLevel(logging.WARNING)
     runner = GameRunner(p0, p1, game_seed)
-    runner.run()
-    res = runner.game.result
-    return (
-        res == GameResult.PLAYER_1,
-        res == GameResult.PLAYER_2,
-        res == GameResult.DRAW,
-    )
+    return runner.run()
 
 
 class TournamentRunner:
@@ -67,31 +95,40 @@ class TournamentRunner:
         self,
         results: MatchupResult,
         a_is_starter: bool,
-        is_p0_win: bool,
-        is_p1_win: bool,
-        is_draw: bool,
+        summary: GameSummary,
+        a_move_times: list[float],
+        b_move_times: list[float],
     ) -> None:
-        """Helper to record the outcome of a single game in results dictionary."""
-        if is_draw:
+        """Record the outcome and per-move durations of a single game."""
+        if summary.result == GameResult.DRAW:
             results["draws"] += 1
-        elif is_p0_win:
+        elif summary.result == GameResult.PLAYER_1:
             results["starter_wins"] += 1
             if a_is_starter:
                 results["a_wins"] += 1
             else:
                 results["b_wins"] += 1
-        elif is_p1_win:
+        elif summary.result == GameResult.PLAYER_2:
             results["follower_wins"] += 1
             if a_is_starter:
                 results["b_wins"] += 1
             else:
                 results["a_wins"] += 1
 
+        if a_is_starter:
+            a_move_times.extend(summary.p0_move_times)
+            b_move_times.extend(summary.p1_move_times)
+        else:
+            a_move_times.extend(summary.p1_move_times)
+            b_move_times.extend(summary.p0_move_times)
+
     def _run_parallel_tasks(
         self,
         executor: ProcessPoolExecutor,
         tasks: list[tuple[BaseModel, BaseModel, int, bool]],
         results: MatchupResult,
+        a_move_times: list[float],
+        b_move_times: list[float],
         pbar: tqdm,
     ) -> None:
         """Submits matchup tasks to a process pool and aggregates completed results."""
@@ -102,9 +139,77 @@ class TournamentRunner:
 
         for future in as_completed(future_to_starter):
             a_is_starter = future_to_starter[future]
-            is_p0_win, is_p1_win, is_draw = future.result()
-            self._record_game_outcome(results, a_is_starter, is_p0_win, is_p1_win, is_draw)
+            summary = future.result()
+            self._record_game_outcome(results, a_is_starter, summary, a_move_times, b_move_times)
             pbar.update(1)
+
+    def _execute_matchup(
+        self,
+        player_a: BaseModel,
+        player_b: BaseModel,
+        games_per_side: int,
+        max_workers: int | None = None,
+        parallel: bool = True,
+        executor: ProcessPoolExecutor | None = None,
+    ) -> tuple[MatchupResult, list[float], list[float]]:
+        """Run a matchup and return (MatchupResult, a_move_times_sec, b_move_times_sec)."""
+        if games_per_side <= 0:
+            raise ValueError("games_per_side must be at least 1.")
+
+        tasks: list[tuple[BaseModel, BaseModel, int, bool]] = [
+            (player_a, player_b, self._rng.randrange(2**32), True) for _ in range(games_per_side)
+        ] + [(player_b, player_a, self._rng.randrange(2**32), False) for _ in range(games_per_side)]
+
+        results: MatchupResult = {
+            "player_a_name": player_a.name,
+            "player_b_name": player_b.name,
+            "games_per_side": games_per_side,
+            "total_games": len(tasks),
+            "a_wins": 0,
+            "b_wins": 0,
+            "draws": 0,
+            "starter_wins": 0,
+            "follower_wins": 0,
+        }
+        a_move_times: list[float] = []
+        b_move_times: list[float] = []
+
+        desc = f"Matchup: {player_a.name} vs {player_b.name}"
+
+        engine_logger = logging.getLogger("quarto_benchmark")
+        original_level = engine_logger.level
+        engine_logger.setLevel(logging.WARNING)
+
+        try:
+            with tqdm(total=len(tasks), desc=desc, unit="game") as pbar:
+                if parallel:
+                    if executor is not None:
+                        self._run_parallel_tasks(
+                            executor, tasks, results, a_move_times, b_move_times, pbar
+                        )
+                    else:
+                        with ProcessPoolExecutor(max_workers=max_workers) as local_executor:
+                            self._run_parallel_tasks(
+                                local_executor, tasks, results, a_move_times, b_move_times, pbar
+                            )
+                else:
+                    for p0, p1, game_seed, a_is_starter in tasks:
+                        summary = _run_single_game_worker((p0, p1, game_seed))
+                        self._record_game_outcome(
+                            results, a_is_starter, summary, a_move_times, b_move_times
+                        )
+                        pbar.update(1)
+        finally:
+            engine_logger.setLevel(original_level)
+
+        a_avg, _, a_p95 = _compute_latency_stats(a_move_times)
+        b_avg, _, b_p95 = _compute_latency_stats(b_move_times)
+        results["a_avg_move_ms"] = a_avg
+        results["b_avg_move_ms"] = b_avg
+        results["a_p95_move_ms"] = a_p95
+        results["b_p95_move_ms"] = b_p95
+
+        return results, a_move_times, b_move_times
 
     def run_matchup(
         self,
@@ -125,51 +230,16 @@ class TournamentRunner:
         :param max_workers: Maximum process pool workers (None for default CPU count).
         :param parallel: Whether to use multiprocessing.
         :param executor: Optional shared ProcessPoolExecutor to reuse across matchups.
-        :return: Dict of results.
+        :return: Dict of results including per-move latency metrics.
         """
-        if games_per_side <= 0:
-            raise ValueError("games_per_side must be at least 1.")
-
-        tasks: list[tuple[BaseModel, BaseModel, int, bool]] = [
-            (player_a, player_b, self._rng.randrange(2**32), True) for _ in range(games_per_side)
-        ] + [(player_b, player_a, self._rng.randrange(2**32), False) for _ in range(games_per_side)]
-
-        results: MatchupResult = {
-            "player_a_name": player_a.name,
-            "player_b_name": player_b.name,
-            "games_per_side": games_per_side,
-            "total_games": len(tasks),
-            "a_wins": 0,
-            "b_wins": 0,
-            "draws": 0,
-            "starter_wins": 0,
-            "follower_wins": 0,
-        }
-
-        desc = f"Matchup: {player_a.name} vs {player_b.name}"
-
-        engine_logger = logging.getLogger("quarto_benchmark")
-        original_level = engine_logger.level
-        engine_logger.setLevel(logging.WARNING)
-
-        try:
-            with tqdm(total=len(tasks), desc=desc, unit="game") as pbar:
-                if parallel:
-                    if executor is not None:
-                        self._run_parallel_tasks(executor, tasks, results, pbar)
-                    else:
-                        with ProcessPoolExecutor(max_workers=max_workers) as local_executor:
-                            self._run_parallel_tasks(local_executor, tasks, results, pbar)
-                else:
-                    for p0, p1, game_seed, a_is_starter in tasks:
-                        is_p0_win, is_p1_win, is_draw = _run_single_game_worker((p0, p1, game_seed))
-                        self._record_game_outcome(
-                            results, a_is_starter, is_p0_win, is_p1_win, is_draw
-                        )
-                        pbar.update(1)
-        finally:
-            engine_logger.setLevel(original_level)
-
+        results, _, _ = self._execute_matchup(
+            player_a,
+            player_b,
+            games_per_side,
+            max_workers=max_workers,
+            parallel=parallel,
+            executor=executor,
+        )
         return results
 
     def _update_leaderboard_stats(
@@ -228,10 +298,13 @@ class TournamentRunner:
                 "losses": 0,
                 "total_games": 0,
                 "elo": EloSystem.INITIAL_RATING,
+                "avg_move_ms": 0.0,
+                "median_move_ms": 0.0,
+                "p95_move_ms": 0.0,
             }
             for p in players
         }
-
+        move_times_by_player: dict[str, list[float]] = {p.name: [] for p in players}
         all_matchups: list[MatchupResult] = []
 
         pool_ctx: AbstractContextManager[ProcessPoolExecutor | None] = (
@@ -239,7 +312,7 @@ class TournamentRunner:
         )
         with pool_ctx as executor:
             for p_a, p_b in itertools.combinations(players, 2):
-                results = self.run_matchup(
+                results, a_times, b_times = self._execute_matchup(
                     p_a,
                     p_b,
                     games_per_matchup,
@@ -249,6 +322,15 @@ class TournamentRunner:
                 )
                 all_matchups.append(results)
                 self._update_leaderboard_stats(leaderboard, p_a, p_b, results)
+                move_times_by_player[p_a.name].extend(a_times)
+                move_times_by_player[p_b.name].extend(b_times)
+
+        # Aggregate true global latency percentiles across all games played by each agent
+        for name, times in move_times_by_player.items():
+            avg_ms, median_ms, p95_ms = _compute_latency_stats(times)
+            leaderboard[name]["avg_move_ms"] = avg_ms
+            leaderboard[name]["median_move_ms"] = median_ms
+            leaderboard[name]["p95_move_ms"] = p95_ms
 
         # Batch Elo calculation across all completed matchups
         ratings = EloSystem.calculate_ratings(all_matchups)
