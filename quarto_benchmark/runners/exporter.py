@@ -14,11 +14,20 @@ if TYPE_CHECKING:
 logger = logging.getLogger("quarto_benchmark.exporter")
 
 
+def _format_latency(ms: float) -> str:
+    """Format a move latency in milliseconds with adaptive precision."""
+    return f"{ms:.2f} ms" if ms < 10.0 else f"{ms:.1f} ms"
+
+
 class ConsoleExporter:
     """Exports tournament results to the standard console logger."""
 
     @staticmethod
-    def print_matchup_report(results: "MatchupResult", seed: int | None = None) -> None:
+    def print_matchup_report(
+        results: "MatchupResult",
+        seed: int | None = None,
+        verbose: bool = False,
+    ) -> None:
         """Logs a formatted summary of a 1v1 matchup."""
         total = results["total_games"]
         a_pct = (results["a_wins"] / total) * 100 if total > 0 else 0
@@ -27,6 +36,9 @@ class ConsoleExporter:
 
         starter_pct = (results["starter_wins"] / total) * 100 if total > 0 else 0
         follower_pct = (results["follower_wins"] / total) * 100 if total > 0 else 0
+
+        a_avg = _format_latency(results["a_avg_move_ms"])
+        b_avg = _format_latency(results["b_avg_move_ms"])
 
         logger.info("\n" + "=" * 50)
         logger.info(f"MATCHUP REPORT: {results['player_a_name']} vs {results['player_b_name']}")
@@ -38,6 +50,16 @@ class ConsoleExporter:
         logger.info(f"{results['player_b_name']} Wins: {results['b_wins']} ({b_pct:.1f}%)")
         logger.info(f"Draws: {results['draws']} ({draw_pct:.1f}%)")
         logger.info("-" * 50)
+        logger.info("Move Latency:")
+        if verbose:
+            a_p95 = _format_latency(results["a_p95_move_ms"])
+            b_p95 = _format_latency(results["b_p95_move_ms"])
+            logger.info(f"{results['player_a_name']}: {a_avg}/move (p95: {a_p95})")
+            logger.info(f"{results['player_b_name']}: {b_avg}/move (p95: {b_p95})")
+        else:
+            logger.info(f"{results['player_a_name']}: {a_avg}/move")
+            logger.info(f"{results['player_b_name']}: {b_avg}/move")
+        logger.info("-" * 50)
         logger.info("Starting Bias Analysis:")
         logger.info(f"Player 1 (Starter) Wins:  {results['starter_wins']} ({starter_pct:.1f}%)")
         logger.info(f"Player 2 (Follower) Wins: {results['follower_wins']} ({follower_pct:.1f}%)")
@@ -46,30 +68,43 @@ class ConsoleExporter:
 
     @staticmethod
     def print_championship_report(
-        leaderboard: list["LeaderboardEntry"], seed: int | None = None
+        leaderboard: list["LeaderboardEntry"],
+        seed: int | None = None,
+        verbose: bool = False,
     ) -> None:
         """Logs a formatted leaderboard table for a championship."""
-        logger.info("\n" + "=" * 70)
+        width = 114 if verbose else 86
+        logger.info("\n" + "=" * width)
         logger.info("CHAMPIONSHIP LEADERBOARD")
         if seed is not None:
             logger.info(f"Championship Seed: {seed}")
-        logger.info("=" * 70)
-        logger.info(
+        logger.info("=" * width)
+
+        header = (
             f"{'Rank':<5} | {'Player':<20} | {'Elo':<6} | "
-            f"{'Wins':<6} | {'Draws':<6} | {'Losses':<6} | {'Win Rate':<8}"
+            f"{'Wins':<6} | {'Draws':<6} | {'Losses':<6} | {'Win Rate':<8} | {'Avg/move':<11}"
         )
-        logger.info("-" * 70)
+        if verbose:
+            header += f" | {'Median':<11} | {'p95':<11}"
+        logger.info(header)
+        logger.info("-" * width)
 
         for rank, entry in enumerate(leaderboard, 1):
             total = entry["total_games"]
             win_rate = (entry["wins"] / total) * 100 if total > 0 else 0.0
+            avg_str = _format_latency(entry["avg_move_ms"])
 
-            logger.info(
+            row = (
                 f"{rank:<5} | {entry['player'].name:<20} | {round(entry['elo']):<6} | "
                 f"{entry['wins']:<6} | {entry['draws']:<6} | "
-                f"{entry['losses']:<6} | {win_rate:.1f}%"
+                f"{entry['losses']:<6} | {win_rate:>6.1f}%  | {avg_str:<11}"
             )
-        logger.info("=" * 70 + "\n")
+            if verbose:
+                med_str = _format_latency(entry["median_move_ms"])
+                p95_str = _format_latency(entry["p95_move_ms"])
+                row += f" | {med_str:<11} | {p95_str:<11}"
+            logger.info(row)
+        logger.info("=" * width + "\n")
 
 
 class MarkdownExporter:
@@ -109,8 +144,8 @@ class MarkdownExporter:
         """Formats the Elo leaderboard as a Markdown table."""
         lines = [
             "## Championship Leaderboard\n",
-            "| Rank | Player | Elo | Wins | Draws | Losses |",
-            "|:----:|:-------|----:|-----:|------:|-------:|",
+            "| Rank | Player | Elo | Wins | Draws | Losses | Avg ms/move | p95 ms/move |",
+            "|:----:|:-------|----:|-----:|------:|-------:|------------:|------------:|",
         ]
 
         for rank, entry in enumerate(leaderboard, 1):
@@ -131,11 +166,13 @@ class MarkdownExporter:
                 if elo_diff != 0
                 else f"{elo} (=)"
             )
+            avg_str = _format_latency(entry["avg_move_ms"])
+            p95_str = _format_latency(entry["p95_move_ms"])
 
             row = (
                 f"| {rank} | **{entry['player'].name}** | {elo_str} | "
                 f"{wins} ({win_rate:.1f}%) | {draws} ({draw_rate:.1f}%) | "
-                f"{losses} ({loss_rate:.1f}%) |"
+                f"{losses} ({loss_rate:.1f}%) | {avg_str} | {p95_str} |"
             )
             lines.append(row)
 

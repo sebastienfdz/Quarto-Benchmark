@@ -4,7 +4,7 @@ import random
 from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from contextlib import AbstractContextManager, nullcontext
-from typing import NotRequired, TypedDict
+from typing import TypedDict
 
 from tqdm import tqdm
 
@@ -20,10 +20,10 @@ class MatchupResult(EloMatchupResult):
     games_per_side: int
     starter_wins: int
     follower_wins: int
-    a_avg_move_ms: NotRequired[float]
-    b_avg_move_ms: NotRequired[float]
-    a_p95_move_ms: NotRequired[float]
-    b_p95_move_ms: NotRequired[float]
+    a_avg_move_ms: float
+    b_avg_move_ms: float
+    a_p95_move_ms: float
+    b_p95_move_ms: float
 
 
 class LeaderboardEntry(TypedDict):
@@ -33,9 +33,9 @@ class LeaderboardEntry(TypedDict):
     losses: int
     total_games: int
     elo: float
-    avg_move_ms: NotRequired[float]
-    median_move_ms: NotRequired[float]
-    p95_move_ms: NotRequired[float]
+    avg_move_ms: float
+    median_move_ms: float
+    p95_move_ms: float
 
 
 class ChampionshipResult(TypedDict):
@@ -152,7 +152,17 @@ class TournamentRunner:
         parallel: bool = True,
         executor: ProcessPoolExecutor | None = None,
     ) -> tuple[MatchupResult, list[float], list[float]]:
-        """Run a matchup and return (MatchupResult, a_move_times_sec, b_move_times_sec)."""
+        """
+        Execute all games of a 1v1 matchup and collect raw per-move durations.
+
+        :param player_a: First player model.
+        :param player_b: Second player model.
+        :param games_per_side: Number of games each player starts.
+        :param max_workers: Maximum process pool workers (None for default CPU count).
+        :param parallel: Whether to use multiprocessing.
+        :param executor: Optional shared ProcessPoolExecutor to reuse across matchups.
+        :return: Tuple of (MatchupResult, a_move_times_sec, b_move_times_sec).
+        """
         if games_per_side <= 0:
             raise ValueError("games_per_side must be at least 1.")
 
@@ -170,6 +180,10 @@ class TournamentRunner:
             "draws": 0,
             "starter_wins": 0,
             "follower_wins": 0,
+            "a_avg_move_ms": 0.0,
+            "b_avg_move_ms": 0.0,
+            "a_p95_move_ms": 0.0,
+            "b_p95_move_ms": 0.0,
         }
         a_move_times: list[float] = []
         b_move_times: list[float] = []
@@ -325,7 +339,6 @@ class TournamentRunner:
                 move_times_by_player[p_a.name].extend(a_times)
                 move_times_by_player[p_b.name].extend(b_times)
 
-        # Aggregate true global latency percentiles across all games played by each agent
         for name, times in move_times_by_player.items():
             avg_ms, median_ms, p95_ms = _compute_latency_stats(times)
             leaderboard[name]["avg_move_ms"] = avg_ms
